@@ -5,27 +5,25 @@
 # camera (built-in, USB, Continuity) because OverSight monitors at the OS level.
 #
 # Replaces the official `litra-oversight` binary, which is currently broken
-# by a commander.js bug. Doesn't hardcode any Node version: discovers the
-# litra CLI on its own.
+# by a commander.js bug.
 
 LOG="$HOME/.litra-webcam.log"
 
 # OverSight is a GUI app launched by launchd, which gives child processes a
-# near-empty PATH (no Homebrew, no asdf/nvm shims, nothing from your shell
-# profile). litra-on/litra-off are Node scripts with a "#!/usr/bin/env node"
-# shebang, so without this, `env` can't find `node` and the call fails
-# silently with "env: node: No such file or directory" in the log.
-# If your Node lives somewhere else, add that directory here.
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-
-find_litra() {
-    local name="litra-$1" p
-    for p in /opt/homebrew/bin/"$name" /usr/local/bin/"$name"; do
-        [[ -x "$p" ]] && { echo "$p"; return; }
-    done
-    p=$(ls "$HOME"/.asdf/installs/*/*/bin/"$name" 2>/dev/null | head -1)
-    [[ -n "$p" && -x "$p" ]] && { echo "$p"; return; }
-    command -v "$name" 2>/dev/null
+# near-empty PATH (no Homebrew, no asdf/nvm/fnm shims, nothing from your
+# shell profile). litra-on/litra-off are Node scripts with a
+# "#!/usr/bin/env node" shebang, so without this, the call fails silently
+# with "env: node: No such file or directory" in the log.
+#
+# Instead of hardcoding install locations, run the command through a
+# login+interactive instance of your own shell. That sources your
+# .zshrc/.zprofile (or .bashrc/.bash_profile) exactly like opening a new
+# terminal would, so it picks up whatever PATH you already have configured
+# -- Homebrew, asdf, nvm, fnm, a custom prefix, anything -- with zero setup
+# here. TERM=dumb just silences tput/prompt warnings some rc files print
+# when there's no real terminal attached.
+run_in_login_shell() {
+    TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c "$1"
 }
 
 device=""; event=""
@@ -40,18 +38,9 @@ done
 echo "$(date '+%Y-%m-%d %H:%M:%S') device=$device event=$event" >> "$LOG"
 
 [[ "$device" != "camera" ]] && exit 0
+[[ "$event" != "on" && "$event" != "off" ]] && exit 0
 
-if [[ "$event" == "on" ]]; then
-    LITRA="$(find_litra on)"
-elif [[ "$event" == "off" ]]; then
-    LITRA="$(find_litra off)"
-else
-    exit 0
-fi
-
-if [[ -z "$LITRA" ]]; then
-    echo "$(date '+%Y-%m-%d %H:%M:%S') ERROR litra CLI not found. Install with: npm install -g litra" >> "$LOG"
+if ! run_in_login_shell "litra-$event" >> "$LOG" 2>&1; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') ERROR litra-$event failed or not found in your shell's PATH. Install with: npm install -g litra" >> "$LOG"
     exit 1
 fi
-
-"$LITRA" >> "$LOG" 2>&1

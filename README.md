@@ -21,8 +21,8 @@ It ignores microphone events and only acts on the camera.
 
 The official `litra-oversight` binary is currently broken by a commander.js
 bug. This script replaces it with direct calls to `litra-on` / `litra-off`,
-auto-discovered on your system (Homebrew, `/usr/local`, or asdf installs) —
-no hardcoded Node version.
+resolved through your own shell config (see below) — no hardcoded Node
+version or install path.
 
 ## Requirements
 
@@ -54,36 +54,43 @@ script relies on the `-device`/`-event` flags it sends.
 Trigger your camera (FaceTime, Zoom, Photo Booth...) and check
 `~/.litra-webcam.log` to confirm it's firing.
 
+## Design note: how the script finds `node`/`litra-on` without hardcoding paths
+
+**OverSight is a GUI app launched by `launchd`**, which gives child processes
+a near-empty `PATH` — it does not inherit your shell's PATH (no Homebrew, no
+asdf/nvm/fnm shims, nothing from `.zshrc`/`.bash_profile`). Since
+`litra-on`/`litra-off` are Node scripts with a `#!/usr/bin/env node` shebang,
+running them directly fails with `env: node: No such file or directory`.
+
+Rather than guessing install locations, the script runs the command through
+a login+interactive instance of your own shell:
+
+```bash
+TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c "litra-$event"
+```
+
+That's the same thing as opening a new terminal: it sources
+`.zshrc`/`.zprofile` (or `.bashrc`/`.bash_profile` for bash users) and
+therefore picks up whatever PATH you've already configured — Homebrew, asdf,
+nvm, fnm, a custom prefix, anything — with zero setup in this repo.
+`TERM=dumb` just silences `tput`/prompt-theme warnings some rc files print
+when there's no real terminal attached.
+
 ## Troubleshooting
 
-### Log shows `device=camera event=on` but the light doesn't turn on
+### Log shows `device=camera event=on` but the light doesn't turn on, with `ERROR litra-on failed or not found in your shell's PATH`
 
-Check `~/.litra-webcam.log` for:
-
-```
-env: node: No such file or directory
-```
-
-This happens because **OverSight is a GUI app launched by `launchd`**, which
-gives child processes a near-empty `PATH` — it does not inherit your shell's
-PATH (no Homebrew, no asdf/nvm shims, nothing from `.zshrc`/`.bash_profile`).
-Since `litra-on`/`litra-off` are Node scripts with a `#!/usr/bin/env node`
-shebang, `env` can't find `node` unless it's on that minimal PATH.
-
-The script already works around this by exporting a PATH that includes
-`/opt/homebrew/bin` and `/usr/local/bin` before calling `litra-on`/`litra-off`.
-If your Node lives somewhere else (nvm, fnm, a custom prefix...), add that
-directory to the `export PATH=...` line near the top of
-`litra-webcam-trigger`.
-
-### `ERROR litra CLI not found` in the log
-
-The script couldn't locate `litra-on`/`litra-off`. Confirm it's installed:
+This means even your login shell's PATH doesn't resolve `litra-on`/`litra-off`.
+Confirm it's installed and visible from a fresh terminal:
 
 ```bash
 npm ls -g litra
 which litra-on
 ```
+
+If `which litra-on` works in a terminal but the script still fails, check
+that `$SHELL` is set correctly and that your rc files don't `exit`/early-return
+in non-interactive contexts before setting PATH.
 
 ### Nothing in the log at all
 
