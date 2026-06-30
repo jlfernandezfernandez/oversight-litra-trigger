@@ -1,0 +1,23 @@
+LICENSE
+  s_a69dcca85d10aa::t_a73783ef5b40b9 1-21
+install.sh
+  s_a69dcca85d10aa::t_a317724163f402 1-31
+litra-webcam-trigger
+  s_a69dcca85d10aa::t_402aed40902b0f 1-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.4",
+  "base_commit_sha": "08d87717e5fa54a75b391ae1c9150032fdd1d597",
+  "prompts": {},
+  "sessions": {
+    "s_a69dcca85d10aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b63f6fba-4510-4439-a4b5-21e992dbea56",
+        "model": "claude-sonnet-4-6"
+      },
+      "human_author": "Jordi Luis Fernández Fernández <jordilff@ext.inditex.com>"
+    }
+  }
+}
