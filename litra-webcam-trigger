@@ -1,0 +1,57 @@
+#!/bin/bash
+# Wrapper for OverSight (https://objective-see.org/products/oversight.html).
+# OverSight calls it with:  -device camera|microphone -event on|off -process PID -activeCount N
+# Turns a Logitech Litra light on/off in sync with the camera. Works with ANY
+# camera (built-in, USB, Continuity) because OverSight monitors at the OS level.
+#
+# Replaces the official `litra-oversight` binary, which is currently broken
+# by a commander.js bug. Doesn't hardcode any Node version: discovers the
+# litra CLI on its own.
+
+LOG="$HOME/.litra-webcam.log"
+
+# OverSight is a GUI app launched by launchd, which gives child processes a
+# near-empty PATH (no Homebrew, no asdf/nvm shims, nothing from your shell
+# profile). litra-on/litra-off are Node scripts with a "#!/usr/bin/env node"
+# shebang, so without this, `env` can't find `node` and the call fails
+# silently with "env: node: No such file or directory" in the log.
+# If your Node lives somewhere else, add that directory here.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+find_litra() {
+    local name="litra-$1" p
+    for p in /opt/homebrew/bin/"$name" /usr/local/bin/"$name"; do
+        [[ -x "$p" ]] && { echo "$p"; return; }
+    done
+    p=$(ls "$HOME"/.asdf/installs/*/*/bin/"$name" 2>/dev/null | head -1)
+    [[ -n "$p" && -x "$p" ]] && { echo "$p"; return; }
+    command -v "$name" 2>/dev/null
+}
+
+device=""; event=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -device)  device="$2";  shift 2 ;;
+        -event)   event="$2";   shift 2 ;;
+        *)        shift ;;
+    esac
+done
+
+echo "$(date '+%Y-%m-%d %H:%M:%S') device=$device event=$event" >> "$LOG"
+
+[[ "$device" != "camera" ]] && exit 0
+
+if [[ "$event" == "on" ]]; then
+    LITRA="$(find_litra on)"
+elif [[ "$event" == "off" ]]; then
+    LITRA="$(find_litra off)"
+else
+    exit 0
+fi
+
+if [[ -z "$LITRA" ]]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') ERROR litra CLI not found. Install with: npm install -g litra" >> "$LOG"
+    exit 1
+fi
+
+"$LITRA" >> "$LOG" 2>&1
