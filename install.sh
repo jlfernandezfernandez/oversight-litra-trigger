@@ -68,9 +68,14 @@ fi
 if [[ "$CONFIGURE" == "1" ]]; then
     echo "Configuring OverSight to run the trigger..."
     # Quit first so OverSight doesn't overwrite our prefs with its in-memory
-    # copy when it exits, then write, then relaunch.
+    # copy when it exits, then write, then relaunch. `osascript quit` is
+    # async (it just posts the Apple Event), so wait for the process to
+    # actually exit before writing -- a fixed sleep can race the pref flush.
     osascript -e "quit app id \"$OVERSIGHT_BUNDLE_ID\"" >/dev/null 2>&1 || true
-    sleep 1
+    for _ in $(seq 1 50); do
+        pgrep -x OverSight >/dev/null 2>&1 || break
+        sleep 0.2
+    done
     defaults write "$OVERSIGHT_BUNDLE_ID" executeAction     -bool true
     defaults write "$OVERSIGHT_BUNDLE_ID" executeActionArgs -bool true
     defaults write "$OVERSIGHT_BUNDLE_ID" executePath       -string "$DEST"
