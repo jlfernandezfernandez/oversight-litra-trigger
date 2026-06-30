@@ -4,26 +4,44 @@
 # Turns a Logitech Litra light on/off in sync with the camera. Works with ANY
 # camera (built-in, USB, Continuity) because OverSight monitors at the OS level.
 #
+# macOS only: OverSight is a macOS-only app, so this integration is too.
+#
 # Replaces the official `litra-oversight` binary, which is currently broken
 # by a commander.js bug.
 
-LOG="$HOME/.litra-webcam.log"
+# Log location is overridable; defaults to the home dir so it works no matter
+# who runs it or where it's installed.
+LOG="${LITRA_WEBCAM_LOG:-$HOME/.litra-webcam.log}"
+
+# Resolve the user's login shell robustly. launchd usually sets $SHELL for
+# GUI apps, but if it doesn't, fall back to the account's configured shell
+# (via dscl), then to zsh (the macOS default since Catalina).
+user_login_shell() {
+    if [[ -n "$SHELL" && -x "$SHELL" ]]; then
+        echo "$SHELL"; return
+    fi
+    local s
+    s=$(dscl . -read "/Users/$(id -un)" UserShell 2>/dev/null | awk '{print $2}')
+    [[ -x "$s" ]] && { echo "$s"; return; }
+    echo /bin/zsh
+}
 
 # OverSight is a GUI app launched by launchd, which gives child processes a
 # near-empty PATH (no Homebrew, no asdf/nvm/fnm shims, nothing from your
 # shell profile). litra-on/litra-off are Node scripts with a
-# "#!/usr/bin/env node" shebang, so without this, the call fails silently
-# with "env: node: No such file or directory" in the log.
+# "#!/usr/bin/env node" shebang, so running them directly fails with
+# "env: node: No such file or directory".
 #
 # Instead of hardcoding install locations, run the command through a
 # login+interactive instance of your own shell. That sources your
 # .zshrc/.zprofile (or .bashrc/.bash_profile) exactly like opening a new
-# terminal would, so it picks up whatever PATH you already have configured
-# -- Homebrew, asdf, nvm, fnm, a custom prefix, anything -- with zero setup
-# here. TERM=dumb just silences tput/prompt warnings some rc files print
-# when there's no real terminal attached.
+# terminal would, so it inherits whatever PATH you already have configured
+# -- Homebrew, asdf, nvm, fnm, a custom prefix, anything -- and keeps working
+# across macOS upgrades, Node upgrades, and switching how Node is installed.
+# TERM=dumb silences tput/prompt warnings some rc files print when there's
+# no real terminal attached.
 run_in_login_shell() {
-    TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c "$1"
+    TERM=dumb "$(user_login_shell)" -i -l -c "$1"
 }
 
 device=""; event=""

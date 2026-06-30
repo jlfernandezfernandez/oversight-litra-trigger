@@ -1,31 +1,81 @@
 #!/bin/bash
-# Installs litra-webcam-trigger and checks dependencies.
-# Usage: ./install.sh [target-dir]   (defaults to ~/bin)
-set -e
+# Installs litra-webcam-trigger, checks/installs dependencies, and can
+# auto-configure OverSight to call it.
+#
+# Usage:
+#   ./install.sh                      # install script + check deps
+#   ./install.sh --configure          # also point OverSight at the script
+#   LITRA_TRIGGER_DIR=~/.local/bin ./install.sh   # custom install location
+#
+# Everything is path-agnostic: deps are resolved through your own shell, and
+# OverSight is told the absolute install path, so it keeps working across
+# macOS / Node upgrades and however you install Node.
+set -euo pipefail
 
-TARGET_DIR="${1:-$HOME/bin}"
+OVERSIGHT_BUNDLE_ID="com.objective-see.OverSight"
+INSTALL_DIR="${LITRA_TRIGGER_DIR:-$HOME/bin}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEST="$INSTALL_DIR/litra-webcam-trigger"
+CONFIGURE=0
+[[ "${1:-}" == "--configure" ]] && CONFIGURE=1
 
-mkdir -p "$TARGET_DIR"
-cp "$SCRIPT_DIR/litra-webcam-trigger" "$TARGET_DIR/"
-chmod +x "$TARGET_DIR/litra-webcam-trigger"
+# --- platform guard -------------------------------------------------------
+if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "This integration is macOS only (OverSight is a macOS app). Aborting."
+    exit 1
+fi
 
-echo "Installed: $TARGET_DIR/litra-webcam-trigger"
+# --- install the script ---------------------------------------------------
+mkdir -p "$INSTALL_DIR"
+cp "$SCRIPT_DIR/litra-webcam-trigger" "$DEST"
+chmod +x "$DEST"
+echo "Installed: $DEST"
 echo
 
-if ! command -v litra-on >/dev/null 2>&1 \
-   && [[ ! -x /opt/homebrew/bin/litra-on ]] \
-   && [[ ! -x /usr/local/bin/litra-on ]]; then
-    echo "litra CLI not found. Install it with: npm install -g litra"
-    echo
-fi
-
+# --- dependency: OverSight ------------------------------------------------
 if [[ ! -d "/Applications/OverSight.app" ]]; then
-    echo "OverSight.app not found in /Applications."
-    echo "Download it from: https://objective-see.org/products/oversight.html"
-    echo
+    if command -v brew >/dev/null 2>&1; then
+        echo "OverSight not found. Installing via Homebrew..."
+        brew install --cask oversight
+    else
+        echo "OverSight not found. Install it with:"
+        echo "  brew install --cask oversight"
+        echo "  (or download from https://objective-see.org/products/oversight.html)"
+        echo
+    fi
 fi
 
-echo "Next step: open OverSight -> Preferences, enable the execute-action option,"
-echo "and set the path to:"
-echo "  $TARGET_DIR/litra-webcam-trigger"
+# --- dependency: litra CLI (resolved through your login shell) ------------
+# Use the same login-shell trick the trigger uses, so this check matches
+# exactly what will happen at runtime.
+if ! TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c 'command -v litra-on' >/dev/null 2>&1; then
+    if TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c 'command -v npm' >/dev/null 2>&1; then
+        echo "litra CLI not found. Installing globally via npm..."
+        TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c 'npm install -g litra'
+    else
+        echo "litra CLI not found and no npm available."
+        echo "Install Node (e.g. 'brew install node' or via asdf/nvm/fnm), then:"
+        echo "  npm install -g litra"
+        echo
+    fi
+fi
+
+# --- optionally configure OverSight ---------------------------------------
+if [[ "$CONFIGURE" == "1" ]]; then
+    echo "Configuring OverSight to run the trigger..."
+    # Quit first so OverSight doesn't overwrite our prefs with its in-memory
+    # copy when it exits, then write, then relaunch.
+    osascript -e "quit app id \"$OVERSIGHT_BUNDLE_ID\"" >/dev/null 2>&1 || true
+    sleep 1
+    defaults write "$OVERSIGHT_BUNDLE_ID" executeAction     -bool true
+    defaults write "$OVERSIGHT_BUNDLE_ID" executeActionArgs -bool true
+    defaults write "$OVERSIGHT_BUNDLE_ID" executePath       -string "$DEST"
+    open -a OverSight >/dev/null 2>&1 || true
+    echo "Done. OverSight will now run: $DEST"
+else
+    echo "Next step: in OverSight -> Preferences, enable \"execute action\","
+    echo "enable passing arguments, and set the path to:"
+    echo "  $DEST"
+    echo
+    echo "Or re-run with --configure to set this up automatically."
+fi
