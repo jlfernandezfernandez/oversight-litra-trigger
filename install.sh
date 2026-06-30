@@ -19,6 +19,12 @@ DEST="$INSTALL_DIR/litra-webcam-trigger"
 CONFIGURE=0
 [[ "${1:-}" == "--configure" ]] && CONFIGURE=1
 
+# Run a command through a login+interactive shell, the same way the trigger
+# does at runtime, so dependency checks see the PATH you actually use.
+login_shell_run() {
+    TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c "$1"
+}
+
 # --- platform guard -------------------------------------------------------
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "This integration is macOS only (OverSight is a macOS app). Aborting."
@@ -46,12 +52,10 @@ if [[ ! -d "/Applications/OverSight.app" ]]; then
 fi
 
 # --- dependency: litra CLI (resolved through your login shell) ------------
-# Use the same login-shell trick the trigger uses, so this check matches
-# exactly what will happen at runtime.
-if ! TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c 'command -v litra-on' >/dev/null 2>&1; then
-    if TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c 'command -v npm' >/dev/null 2>&1; then
+if ! login_shell_run 'command -v litra-on' >/dev/null 2>&1; then
+    if login_shell_run 'command -v npm' >/dev/null 2>&1; then
         echo "litra CLI not found. Installing globally via npm..."
-        TERM=dumb "${SHELL:-/bin/zsh}" -i -l -c 'npm install -g litra'
+        login_shell_run 'npm install -g litra'
     else
         echo "litra CLI not found and no npm available."
         echo "Install Node (e.g. 'brew install node' or via asdf/nvm/fnm), then:"
